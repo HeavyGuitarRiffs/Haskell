@@ -1,0 +1,555 @@
+-- ================================================================
+-- HASKELL MEGA‑BOILERPLATE COLLECTION
+-- This single file mirrors the structure we built for Perl.
+-- It contains:
+--   1. Advanced Haskell typeclasses, type families, lenses
+--   2. WAI/Scotty (or Warp) web application
+--   3. Yesod / Servant / Scotty skeletons
+--   4. A simulated multi‑file project layout (modules separated)
+--   5. Test suite sample (Hspec + tasty)
+--   6. Deployment boilerplates (Warp, Dockerfile, Systemd)
+-- Everything is heavily commented.
+-- ================================================================
+
+
+-- ================================================================
+-- 1. ADVANCED HASKELL EXAMPLE
+-- Demonstrates:
+--   • Typeclasses
+--   • Type families
+--   • Lenses
+--   • Monad transformer stack
+-- ================================================================
+
+{-# LANGUAGE OverloadedStrings #-}
+{-# LANGUAGE TypeFamilies #-}
+{-# LANGUAGE FlexibleInstances #-}
+{-# LANGUAGE MultiParamTypeClasses #-}
+{-# LANGUAGE TemplateHaskell #-}
+{-# LANGUAGE GeneralizedNewtypeDeriving #-}
+
+module Advanced where
+
+import Control.Lens
+import Control.Monad.Reader
+import Control.Monad.IO.Class
+
+-- | A Record with lenses
+-- Lenses give you auto-generated getters/setters.
+data Config = Config
+  { _cfgAppName :: String
+  , _cfgVersion :: Int
+  }
+makeLenses ''Config
+
+-- | Custom typeclass with an associated type family
+class Identifiable a where
+  type Id a
+  identifier :: a -> Id a
+
+-- | Example data type
+newtype User = User { userId :: Int }
+
+instance Identifiable User where
+  type Id User = Int
+  identifier = userId
+
+-- | ReaderT-based app monad
+newtype AppM a = AppM { runAppM :: ReaderT Config IO a }
+  deriving (Functor, Applicative, Monad, MonadReader Config, MonadIO)
+
+-- | Function using lenses + monad stack
+printConfig :: AppM ()
+printConfig = do
+  appName <- view cfgAppName
+  version <- view cfgVersion
+  liftIO $ putStrLn ("Running " ++ appName ++ " v" ++ show version)
+
+
+-- ================================================================
+-- 2. WAI / SCOTTY (PSGI analog) — Haskell Web App
+-- ================================================================
+
+module Web.ScottyApp where
+
+import Web.Scotty
+import Network.Wai.Handler.Warp (run)
+import Data.Text.Lazy (Text)
+
+-- | Minimal Scotty app
+scottyApp :: IO ()
+scottyApp = scotty 3000 $ do
+  get "/" $ text "Hello from Scotty (Haskell)!"
+  get "/hello/:name" $ do
+    name <- param "name"
+    text ("Hello " <> name)
+
+
+-- ================================================================
+-- 3. YESOD / SERVANT / SCOTTY SKELETONS
+-- ================================================================
+
+module Web.YesodSkeleton where
+
+import Yesod
+
+-- | A Yesod foundation type
+data MyYesod = MyYesod
+
+mkYesod "MyYesod" [parseRoutes|
+/ HomeR GET
+/hello/#String HelloR GET
+|]
+
+instance Yesod MyYesod
+
+getHomeR :: Handler Html
+getHomeR = defaultLayout [whamlet|<h1>Hello from Yesod!|]
+
+getHelloR :: String -> Handler Html
+getHelloR name = defaultLayout [whamlet|<p>Hello #{name}!|]
+
+-- | Yesod runner
+runYesodApp :: IO ()
+runYesodApp = warp 3000 MyYesod
+
+
+-- ---------------------------
+-- Servant example
+-- ---------------------------
+module Web.ServantApp where
+
+import Servant
+import Network.Wai.Handler.Warp (run)
+
+-- | Servant API definition
+type API = "hello" :> Capture "name" String :> Get '[JSON] String
+
+server :: Server API
+server name = return ("Hello " ++ name)
+
+apiApp :: IO ()
+apiApp = run 3000 (serve (Proxy :: Proxy API) server)
+
+
+-- ================================================================
+-- 4. SIMULATED MULTI-FILE PROJECT LAYOUT
+-- ================================================================
+-- Note: In a real project these files live in:
+--   src/MyApp.hs
+--   src/MyApp/Model/User.hs
+--   src/MyApp/Controller/API.hs
+--   app/Main.hs
+--   test/Spec.hs
+-- etc.
+-- Below, they are embedded for demonstration.
+-- ================================================================
+
+-- FILE: src/MyApp.hs
+module MyApp where
+
+import MyApp.Model.User
+
+start :: IO ()
+start = putStrLn "MyApp starting..."
+
+-- FILE: src/MyApp/Model/User.hs
+module MyApp.Model.User where
+
+data User = User
+  { username :: String
+  , email    :: String
+  }
+
+userInfo :: User -> String
+userInfo (User u e) = "User: " ++ u ++ ", Email: " ++ e
+
+-- FILE: src/MyApp/Controller/API.hs
+module MyApp.Controller.API where
+
+import MyApp.Model.User
+
+getUserInfo :: String -> String
+getUserInfo name = userInfo (User name (name ++ "@example.com"))
+
+-- FILE: app/Main.hs
+module Main where
+
+import MyApp
+import MyApp.Controller.API
+
+main :: IO ()
+main = do
+  start
+  putStrLn (getUserInfo "Alice")
+
+
+-- ================================================================
+-- 5. TEST SUITE (Hspec + Tasty)
+-- ================================================================
+
+-- FILE: test/Spec.hs
+module Spec where
+
+import Test.Hspec
+import MyApp.Controller.API
+
+main :: IO ()
+main = hspec $ do
+  describe "API Tests" $ do
+    it "returns user info" $ do
+      getUserInfo "Bob" `shouldContain` "Bob"
+
+
+-- ================================================================
+-- 6. DEPLOYMENT BOILERPLATES
+-- ================================================================
+
+-- FILE: Dockerfile
+--
+-- FROM haskell:latest
+-- WORKDIR /app
+-- COPY . /app
+-- RUN stack install
+-- EXPOSE 3000
+-- CMD ["myapp-exe"]
+
+-- FILE: myapp.service (systemd)
+-- [Unit]
+-- Description=Haskell MyApp
+-- After=network.target
+--
+-- [Service]
+-- ExecStart=/usr/local/bin/myapp-exe
+-- Restart=always
+-- User=www-data
+--
+-- [Install]
+-- WantedBy=multi-user.target
+
+-- Warp deployment (simple):
+--   stack exec myapp-exe
+-- ================================================================
+-- ================================================================
+-- 7. REST API EXPANSIONS
+-- ================================================================
+-- This section adds:
+--   • Servant CRUD example
+--   • JSON DB-backed API (simulated)
+--   • JWT authentication
+
+-- FILE: src/API/CRUD.hs
+module API.CRUD where
+
+import Servant
+import Data.Aeson
+import GHC.Generics
+
+-- | Example User JSON type
+data User = User { id :: Int, name :: String } deriving (Show, Generic)
+instance ToJSON User
+instance FromJSON User
+
+-- | CRUD API definition
+type CRUD = "users" :> Get '[JSON] [User]
+        :<|> "users" :> ReqBody '[JSON] User :> Post '[JSON] User
+
+-- | In-memory mock DB for demonstration
+users :: [User]
+users = [User 1 "Alice", User 2 "Bob"]
+
+crudServer :: Server CRUD
+crudServer = getUsers :<|> createUser
+  where
+    -- | List users
+    getUsers = pure users
+    -- | Create a user (mocked)
+    createUser u = pure u
+
+
+-- ---------------------------
+-- JSON + database-backed API (simulated)
+-- ---------------------------
+module API.DB where
+
+-- | Pretend DB function
+fetchUserFromDB :: Int -> IO (Maybe User)
+fetchUserFromDB uid = pure $ lookup uid [(1, User 1 "Alice"), (2, User 2 "Bob")]
+
+
+-- ---------------------------
+-- JWT Authentication Example
+-- ---------------------------
+module API.JWT where
+
+import Web.JWT
+
+-- | Create JWT token (very simplified)
+makeToken :: String -> String
+makeToken username =
+  let key = secret "supersecret"
+      claims = mempty { iss = stringOrURI username }
+  in encodeSigned HS256 key claims
+
+-- ================================================================
+-- 8. DEPLOYMENT OPTIONS EXPANDED
+-- ================================================================
+-- Includes:
+--   • Nix flakes
+--   • Docker Compose
+--   • Kubernetes manifests
+--   • Caddy/Nginx reverse proxy examples
+
+-- FILE: flake.nix
+-- Defines reproducible Haskell build using Nix
+{
+  description = "MyApp using Nix flakes";
+  inputs.haskellNix.url = "github:input-output-hk/haskell.nix";
+  outputs = { self, nixpkgs, haskellNix, ... }: {
+    packages.x86_64-linux.myapp = haskellNix.buildStackProject {
+      src = ./.;
+    };
+  };
+}
+
+-- FILE: docker-compose.yml
+-- Multi-service config including app + database
+version: '3'
+services:
+  myapp:
+    build: .
+    ports:
+      - "3000:3000"
+    depends_on:
+      - db
+  db:
+    image: postgres:14
+    environment:
+      POSTGRES_PASSWORD: secret
+
+-- FILE: k8s-deployment.yaml
+-- Kubernetes Deployment and Service
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: myapp
+spec:
+  replicas: 2
+  template:
+    metadata:
+      labels:
+        app: myapp
+    spec:
+      containers:
+        - name: myapp
+          image: myapp:latest
+          ports:
+            - containerPort: 3000
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: myapp-svc
+spec:
+  type: LoadBalancer
+  ports:
+    - port: 80
+      targetPort: 3000
+  selector:
+    app: myapp
+
+-- FILE: caddy.conf
+-- Reverse proxy via Caddy
+:80 {
+  reverse_proxy localhost:3000
+}
+
+-- FILE: nginx.conf
+-- Reverse proxy via Nginx
+server {
+  listen 80;
+  location / {
+    proxy_pass http://localhost:3000;
+  }
+}
+
+-- ================================================================
+-- 9. SITES & SERVICES BUILT WITH HASKELL
+-- ================================================================
+-- • Facebook Anti-Abuse / Spam-fighting tools were written in Haskell
+-- • GitHub uses Haskell for semantic code analysis tools
+-- • Cardano blockchain is largely implemented in Haskell
+-- • Pinterest used Haskell for internal search experimentation
+-- • IMVU used Haskell for real-time recommendation systems
+-- • Target's supply-chain optimization tools employed Haskell
+-- • Standard Chartered bank uses Haskell for financial modeling
+-- ================================================================
+
+-- ================================================================
+-- 10. PERSISTENT / ESQUELETO / OPALeye DB LAYER
+-- ================================================================
+-- Demonstrates Haskell ORM layers for real databases
+-- Persistent uses quasiquoted schema definitions.
+-- Esqueleto provides type-safe SQL EDSL.
+-- Opaleye provides Postgres-specific, strongly typed queries.
+
+-- FILE: src/DB/Persistent.hs
+{-# LANGUAGE GADTs #-}
+{-# LANGUAGE GeneralizedNewtypeDeriving #-}
+{-# LANGUAGE TemplateHaskell #-}
+{-# LANGUAGE QuasiQuotes #-}
+{-# LANGUAGE TypeFamilies #-}
+module DB.Persistent where
+
+import Database.Persist.TH
+import Database.Persist.Sqlite
+import Control.Monad.IO.Class
+
+-- | Persistent entity definition
+share [mkPersist sqlSettings, mkMigrate "migrateAll"] [persistLowerCase|
+User
+    name String
+    email String
+    deriving Show
+|]
+
+runDBExample :: IO ()
+runDBExample = runSqlite "test.db" $ do
+    runMigration migrateAll
+    _ <- insert (User "Alice" "alice@example.com")
+    users <- selectList [] []
+    liftIO $ print (users)
+
+
+-- FILE: src/DB/Esqueleto.hs
+module DB.Esqueleto where
+
+import Database.Esqueleto
+import qualified Database.Esqueleto.Experimental as E
+import Control.Monad.IO.Class
+
+-- | Example Esqueleto query
+selectUsers :: SqlPersistT IO [Entity User]
+selectUsers = E.select $ do
+  user <- E.from $ E.table @User
+  E.orderBy [E.asc (user E.^. UserName)]
+  pure user
+
+
+-- FILE: src/DB/Opaleye.hs
+module DB.Opaleye where
+
+import Opaleye
+import Data.Profunctor.Product.Default (Default)
+
+-- | Opaleye table definition
+userTable :: Table (Column PGText, Column PGText)
+                    (Column PGText, Column PGText)
+userTable = table "users"
+  (p2 ( tableField "name"
+      , tableField "email"))
+
+-- | Select all users
+queryUsers :: Select (Column PGText, Column PGText)
+queryUsers = selectTable userTable
+
+
+-- ================================================================
+-- 11. ADVANCED TYPE-LEVEL PROGRAMMING
+-- ================================================================
+-- Includes GADTs, DataKinds, PolyKinds examples
+
+{-# LANGUAGE DataKinds #-}
+{-# LANGUAGE PolyKinds #-}
+{-# LANGUAGE KindSignatures #-}
+{-# LANGUAGE GADTs #-}
+module TypeLevel.Advanced where
+
+import GHC.TypeLits
+
+-- | GADT encoding typed expressions
+-- Guarantees type correctness at compile time
+
+data Expr a where
+  LitInt :: Int -> Expr Int
+  LitBool :: Bool -> Expr Bool
+  Add :: Expr Int -> Expr Int -> Expr Int
+  If  :: Expr Bool -> Expr a -> Expr a -> Expr a
+
+-- | Evaluator for GADT expression
+runExpr :: Expr a -> a
+runExpr (LitInt n) = n
+runExpr (LitBool b) = b
+runExpr (Add a b) = runExpr a + runExpr b
+runExpr (If c t f) = if runExpr c then runExpr t else runExpr f
+
+-- | Example DataKinds type-level natural
+
+data Vector (n :: Nat) a = Vector [a]
+
+-- ================================================================
+-- 12. PROPERTY-BASED TESTING
+-- ================================================================
+-- QuickCheck and Hedgehog examples
+
+-- FILE: test/Properties.hs
+module Properties where
+
+import Test.QuickCheck
+import Hedgehog
+import qualified Hedgehog.Gen as Gen
+import qualified Hedgehog.Range as Range
+
+-- | QuickCheck property
+doubleReverse :: [Int] -> Bool
+doubleReverse xs = reverse (reverse xs) == xs
+
+-- | Hedgehog property
+prop_additionCommutes :: Property
+prop_additionCommutes = property $ do
+  x <- forAll (Gen.int (Range.linear 0 1000))
+  y <- forAll (Gen.int (Range.linear 0 1000))
+  x + y === y + x
+
+
+-- ================================================================
+-- 13. README DOCUMENTATION
+-- ================================================================
+-- This README describes each section in detail.
+
+-- FILE: README.md
+-- # Haskell Mega Project Boilerplate
+-- This project demonstrates advanced Haskell features:
+--
+-- ## Features
+-- - Typeclasses, lenses, monad transformers
+-- - Scotty, Yesod, Servant web applications
+-- - Persistent, Esqueleto, Opaleye DB layers
+-- - JWT authentication
+-- - Nix flakes, Docker, Kubernetes
+-- - Advanced type-level programming (GADTs, DataKinds)
+-- - Test suite: Hspec, QuickCheck, Hedgehog
+--
+-- ## Structure
+--   src/Advanced.hs              – Lenses, typeclasses, monad stack
+--   src/Web/ScottyApp.hs         – Scotty web app
+--   src/Web/YesodSkeleton.hs     – Yesod example
+--   src/Web/ServantApp.hs        – Servant API
+--   src/API/*                    – CRUD, DB, JWT modules
+--   src/DB/*                     – Persistent/Esqueleto/Opaleye
+--   src/TypeLevel/*              – Type-level programming
+--   test/                        – Hspec + property tests
+--   Dockerfile                   – Docker deployment
+--   flake.nix                    – Nix build
+--   k8s-deployment.yaml          – Kubernetes deployment
+--   caddy.conf / nginx.conf      – Reverse proxy configs
+--
+-- ## Usage
+-- stack run
+-- stack test
+-- nix build
+-- docker build .
+-- kubectl apply -f k8s-deployment.yaml
+
+-- END OF HASKELL MEGA BOILERPLATE
+-- ================================================================
